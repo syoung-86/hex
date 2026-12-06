@@ -4,7 +4,9 @@
 on-device Parakeet transcription, and the accessibility bubble with insertion
 and undo in Hex, WhatsApp, and Gmail. M3's command surface is built (local
 grammar, command screen, "Hex Commands" launcher) with 12 unit tests and lint
-passing; its device run is pending. The work log, measured numbers, and device
+passing; its device run is pending. Ask OpenCode (an opt-in ask chip beside the
+bubble and a "Hex Ask" screen, off by default) was built on 2026-12-06 and is
+not device-tested. The work log, measured numbers, and device
 checklist live in [`../../android/HANDOFF.md`](../../android/HANDOFF.md). This
 is a personal, single-device build for one Pixel 9a,
 installed by `adb` and used by nobody else. It is not a Hex platform, has no
@@ -12,7 +14,8 @@ distribution channel, no updater, and no support surface. Nothing here changes
 the desktop or iOS contracts, and nothing here ships in a release.
 
 Decision (2026-11-20): phone-only, one user, no Play Store, no public APK, no
-telemetry, no network permission in v1.
+telemetry. Superseded in part on 2026-12-06 (D9): `INTERNET` exists for Ask
+OpenCode only; nothing else uses it, and it is off until configured.
 
 ## The Goal
 
@@ -32,7 +35,7 @@ the 9a and stop reaching for Gboard's microphone or Google's assistant.**
 | OS | Android 16, `compileSdk`/`targetSdk` 36, `minSdk` 33 (AGSL, `TileService`) |
 | Install | self-signed release APK over `adb install -r`, keystore local and ignored |
 | Data | app-private storage; model imported once by the user |
-| Network | none in v1 (no `INTERNET` permission); model files pushed over adb |
+| Network | `INTERNET` only for Ask OpenCode, off by default; dictation and commands never open a socket; model files pushed over adb |
 | Distribution | none. Do not publish, do not add to downloads, do not use a public app id |
 | Support | me. logcat plus an in-app debug log export |
 | Failure mode | a broken build is one `adb install` away from fixed |
@@ -74,9 +77,9 @@ never downloaded, in v1.
 trigger because it keeps input focus. Quick Tap, the assistant role, and volume
 hold are additions to test in week one; see [Activation](#activation).
 
-**D7. Scope is dictation and commands.** No History, no Output steps, no user
-scripts, no Meetings, no Annotate, no CLI/SDK, no sync. One "undo last insert"
-is enough memory for v1.
+**D7. Scope is dictation, commands, and one ask surface.** No History, no
+Output steps, no user scripts, no Meetings, no Annotate, no CLI/SDK, no sync.
+One "undo last insert" is enough memory for v1.
 
 **D8. Commands are a separate mode, not an inference.** The bubble writes; the
 **Hex Commands** surface acts. Guessing from a sentence would turn ordinary
@@ -84,6 +87,16 @@ text into an action, and commands must work when no text field is focused, so
 they get their own trigger and a local grammar. Calls open the dialer;
 nothing sends, buys, or deletes by itself, and the parser never calls a
 network or a model.
+
+**D9. Ask OpenCode is an explicit third surface (2026-12-06).** The plan's
+original "no network" rule protected the dictation path, not the idea of a
+network. Keep the protection and add the capability: dictation, insertion, and
+the command grammar stay entirely on the phone, while an opt-in ask button
+sends the **finished transcript** to a configured address and executes the
+bounded reply. The reply's actions are the same `CommandRunner` vocabulary the
+local grammar uses, so the phone cannot be asked to do anything it could not
+already do by voice. Off by default; a cleartext `http://` endpoint is allowed
+for a Tailscale-addressed Pi because Tailscale already encrypts it.
 
 ## Architecture
 
@@ -279,7 +292,9 @@ v1, deliberately small:
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-<!-- no INTERNET, no overlay permission: the bubble is an accessibility overlay -->
+<!-- The bubble is an accessibility overlay, so no overlay permission is needed.
+     INTERNET is for Ask OpenCode only; see D9. -->
+<uses-permission android:name="android.permission.INTERNET" />
 ```
 
 The accessibility service config:
@@ -401,7 +416,8 @@ insertion and activation polish is the project.
   connect, and a battery-saver day.
 - Idle: model unloaded after 5 minutes, under 50 MB RSS, 0% CPU, one quiet
   notification.
-- Privacy: no network permission; airplane mode changes nothing.
+- Privacy: no network use unless Ask OpenCode is configured and used; dictation
+  and commands behave identically in airplane mode.
 
 ## Risks
 

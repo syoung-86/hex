@@ -74,7 +74,10 @@ import anomaly.hex.android.audio.WavFile
 import anomaly.hex.android.commands.CommandParser
 import anomaly.hex.android.commands.CommandRunner
 import anomaly.hex.android.engine.Engine
+import anomaly.hex.android.opencode.OpenCodeAsk
+import anomaly.hex.android.opencode.OpenCodeSettings
 import anomaly.hex.android.service.CaptureService
+import anomaly.hex.android.service.HexAccessibilityService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,6 +130,13 @@ fun HexApp() {
     var testText by remember { mutableStateOf("") }
     var commandText by remember { mutableStateOf("") }
     var commandResult by remember { mutableStateOf<String?>(null) }
+    var ocEnabled by remember { mutableStateOf(OpenCodeSettings.load(context).enabled) }
+    var ocEndpoint by remember { mutableStateOf(OpenCodeSettings.load(context).endpoint) }
+    var ocToken by remember { mutableStateOf(OpenCodeSettings.load(context).token) }
+    var ocConfigured by remember { mutableStateOf(OpenCodeSettings.load(context).configured) }
+    var ocTest by remember { mutableStateOf("") }
+    var ocResult by remember { mutableStateOf<String?>(null) }
+    var ocBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun stopPlayback() {
@@ -226,6 +236,36 @@ fun HexApp() {
                 if (!serviceRunning) CaptureService.start(context)
                 Recorder.start(context)
             }
+        }
+    }
+
+    fun saveOpenCode(enabled: Boolean) {
+        val config = OpenCodeSettings.Config(
+            enabled = enabled,
+            endpoint = ocEndpoint,
+            token = ocToken,
+        )
+        OpenCodeSettings.save(context, config)
+        ocEnabled = enabled
+        ocEndpoint = config.endpoint
+        ocToken = config.token
+        ocConfigured = config.configured
+        HexAccessibilityService.instance?.refreshOpenCode()
+        Toast.makeText(
+            context,
+            if (config.configured) "OpenCode saved" else "OpenCode is off",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    fun askOpenCodeTest() {
+        if (ocBusy || ocTest.isBlank()) return
+        ocBusy = true
+        ocResult = null
+        scope.launch {
+            val outcome = OpenCodeAsk.run(context, ocTest.trim(), app = null, target = null)
+            ocResult = outcome.message
+            ocBusy = false
         }
     }
 
@@ -405,6 +445,103 @@ fun HexApp() {
                 )
                 Text(
                     "Back and screenshots use the accessibility service.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = HexColors.textFaint,
+                )
+            }
+
+            SectionCard(
+                title = "Ask OpenCode",
+                trailing = { Chip(if (ocConfigured) "on" else "off") },
+            ) {
+                Text(
+                    "Dictation never uses the network. Only the ask button and this " +
+                        "test send what you say, to the address below.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = HexColors.textMuted,
+                )
+                OutlinedTextField(
+                    value = ocEndpoint,
+                    onValueChange = { ocEndpoint = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Address") },
+                    placeholder = { Text("http://100.x.y.z:8787/ask") },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = HexColors.textBase,
+                        unfocusedTextColor = HexColors.textBase,
+                        focusedContainerColor = HexColors.layer02,
+                        unfocusedContainerColor = HexColors.layer02,
+                        focusedBorderColor = HexColors.borderStrong,
+                        unfocusedBorderColor = HexColors.borderWeak,
+                        cursorColor = HexColors.accent,
+                        focusedLabelColor = HexColors.textMuted,
+                        unfocusedLabelColor = HexColors.textFaint,
+                    ),
+                )
+                OutlinedTextField(
+                    value = ocToken,
+                    onValueChange = { ocToken = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Token (optional)") },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = HexColors.textBase,
+                        unfocusedTextColor = HexColors.textBase,
+                        focusedContainerColor = HexColors.layer02,
+                        unfocusedContainerColor = HexColors.layer02,
+                        focusedBorderColor = HexColors.borderStrong,
+                        unfocusedBorderColor = HexColors.borderWeak,
+                        cursorColor = HexColors.accent,
+                        focusedLabelColor = HexColors.textMuted,
+                        unfocusedLabelColor = HexColors.textFaint,
+                    ),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton("Save") { saveOpenCode(ocEnabled) }
+                    SmallButton(if (ocEnabled) "Turn off" else "Turn on") {
+                        saveOpenCode(!ocEnabled)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = ocTest,
+                        onValueChange = { ocTest = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("Test an ask") },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = HexColors.textBase,
+                            unfocusedTextColor = HexColors.textBase,
+                            focusedContainerColor = HexColors.layer02,
+                            unfocusedContainerColor = HexColors.layer02,
+                            focusedBorderColor = HexColors.borderStrong,
+                            unfocusedBorderColor = HexColors.borderWeak,
+                            cursorColor = HexColors.accent,
+                            focusedLabelColor = HexColors.textMuted,
+                            unfocusedLabelColor = HexColors.textFaint,
+                        ),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    SmallButton(
+                        text = if (ocBusy) "Asking" else "Ask",
+                        enabled = ocTest.isNotBlank() && !ocBusy && ocConfigured,
+                    ) { askOpenCodeTest() }
+                }
+                ocResult?.let { message ->
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = HexColors.textBase,
+                    )
+                }
+                Text(
+                    "With this on, the bubble shows an extra ask button. " +
+                        "Quick Tap: Settings → System → Gestures → Quick Tap → Open app → " +
+                        "Hex Ask.",
                     style = MaterialTheme.typography.bodySmall,
                     color = HexColors.textFaint,
                 )

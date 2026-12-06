@@ -23,7 +23,7 @@ results.
 | Service | One long-lived `microphone` foreground service started from the app |
 | Default model | Parakeet TDT-CTC 110M int8; 0.6B v3 is the optional accuracy model |
 | Scope | Dictation only: no history, output steps, scripts, meetings, CLI, sync |
-| Package | `anomaly.hex.android`, no `INTERNET` permission |
+| Package | `anomaly.hex.android`; `INTERNET` only for Ask OpenCode (off by default) |
 | Speech model | Parakeet TDT-CTC 110M int8, 131 MB, pushed with `adb` (not in the APK) |
 | Runtime | sherpa-onnx `v1.13.5` via JitPack, arm64-v8a only |
 
@@ -87,7 +87,7 @@ cd android
   RMS/dB)
 - `lintDebug`: 0 errors
 - Merged manifest: `CaptureService` has `foregroundServiceType=0x80`
-  (`microphone`); no `INTERNET` permission
+  (`microphone`); `INTERNET` was added later, for Ask OpenCode only
 - Lint's one real complaint, a `MissingPermission` on `AudioRecord.Builder`,
   is suppressed with a comment because the UI checks `RECORD_AUDIO` first
 - sherpa-onnx `v1.13.5` resolved from JitPack; the AAR's
@@ -103,7 +103,7 @@ cd android
 - M3: `assembleDebug`, 12 unit tests (6 audio + 6 command parser), and
   `lintDebug` (0 errors, 15 warnings) pass. The command activity and the
   "Hex Commands" launcher alias are installed; `SET_ALARM` is the only new
-  permission and `INTERNET` is still absent
+  permission. (`INTERNET` came later with Ask OpenCode.)
 
 Not verified yet: the bubble and insertion flow (service not enabled),
 screen-locked capture, Bluetooth route behavior, and battery cost.
@@ -255,7 +255,7 @@ Wired:
   (`9177a914…81fc1a`) and `tokens.txt` 9,953 B (`450e56bd…e6cd10`), from the
   sherpa-onnx `asr-models` release; NVIDIA CC-BY-4.0.
 - The model is in `files/models/parakeet-ctc-110m/` in app-private storage, so
-  it survives updates and the app still has no `INTERNET` permission. It is
+  it survives updates and the app still has no download path. It is
   pushed with `adb` (commands in the README); SAF import comes later.
 - `Engine` singleton: `OfflineRecognizer` with
   `OfflineNemoEncDecCtcModelConfig`, 4 threads, loaded on the IO dispatcher and
@@ -351,6 +351,47 @@ before the screen processed it, so the device run is still open.
 After that, M4 is activation (QS tile, assistant role, volume hold) and M5 is
 polish, with the order and evidence defined in the plan.
 
+## Ask OpenCode (built 2026-12-06, not compiled here)
+
+The request was an extra button that talks to OpenCode while dictation keeps
+working. The split is enforced in code, not by convention:
+
+- Dictation (`BubbleView` → `Recorder` → `Engine` → `Inserter`), the command
+  grammar, and `CommandRunner` never touch the network.
+- `OpenCodeSettings` (off until configured), `OpenCodeProtocol` (pure JSON
+  encode/parse), `OpenCodeClient` (the only `HttpURLConnection`), and
+  `OpenCodeAsk` (fetch, run actions, place text) are the whole network path.
+- Entry points: the **ask** chip beside the bubble (a second
+  `TYPE_ACCESSIBILITY_OVERLAY` window, attached only while OpenCode is on and
+  the bubble is showing), the **Hex Ask** launcher activity, and the **Test an
+  ask** field in the new Ask OpenCode card.
+- Requests carry the finished transcript only, never audio. The reply's
+  `actions` go through the same `CommandRunner` the local grammar uses, so a
+  reply cannot exceed the phone's own vocabulary; unknown actions are dropped.
+
+`INTERNET` and `usesCleartextTraffic="true"` are in the manifest now. Cleartext
+is for a Pi reached at `http://100.x.y.z` over Tailscale (already encrypted);
+an `https://` endpoint works unchanged.
+
+Tests added: `OpenCodeProtocolTest` (encode fields, null app, parse order,
+`insert` default, dropped actions, every capability mapping, malformed body).
+They need `org.json:json` on the test classpath, which
+`build.gradle.kts` now supplies.
+
+**Not verified:** this host has no JDK or Android SDK, so nothing here was
+compiled or linted. Run on a machine with the toolchain:
+
+```sh
+cd android
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+```
+
+Then on the 9a: set an address, turn it on, and check the chip appears and
+disappears with the bubble; the Test an ask field; a spoken ask that copies an
+answer; an ask whose reply has `insert: true` and lands at the cursor with
+undo; and an ask with the radio off (it should say "Can't connect", not
+crashes).
+
 ## Open items
 
 - Release signing is not set up. M0 installs debug; `keystore.properties` and
@@ -381,3 +422,7 @@ polish, with the order and evidence defined in the plan.
 - 2026-11-20: built M3 commands: a separate command surface, the local
   grammar and runner, the "Hex Commands" launcher alias, and a typed harness;
   12 unit tests and lint pass. Device commands await an unlock.
+- 2026-12-06: built Ask OpenCode — an opt-in ask chip beside the bubble, a
+  "Hex Ask" launcher, the protocol/client/action path, the settings card, and
+  protocol unit tests. Dictation stays offline. Not compiled or device-tested
+  here (no toolchain on the build host).

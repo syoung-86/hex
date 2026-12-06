@@ -48,7 +48,9 @@ when `android/keystore.properties` exists (copy
 keystore). `./scripts/doctor.sh` prints the device, the foreground activity, the
 service, the permissions, and the log.
 
-The app id is `anomaly.hex.android`. It has no `INTERNET` permission. The debug
+The app id is `anomaly.hex.android`. It has the `INTERNET` permission for
+**Ask OpenCode** only (off by default); dictation and commands never open a
+socket. The debug
 APK is about 54 MB: sherpa-onnx's arm64 natives are 31 MB of that. The model
 is not in the APK.
 
@@ -141,6 +143,78 @@ how the intents are verified from a desk.
 other actions use ordinary Android intents. The Clock app handles timers and
 alarms, and any launcher app can be opened by name.
 
+## Ask OpenCode
+
+This is the one part of Hex that uses the network, and it is opt-in. Dictation,
+commands, and insertion never open a socket: with the radio off, the bubble and
+Hex Commands work exactly as before.
+
+The phone sends the **finished transcript** — never audio — to an address you
+configure, and does what the answer asks. There are three ways in:
+
+- the **ask** chip the bubble shows beside it (only while OpenCode is on and a
+  text field is focused),
+- the **Hex Ask** entry in the app drawer (Quick Tap → Open app → Hex Ask),
+- the **Test an ask** field in the Ask OpenCode card.
+
+OpenCode is set up in Hex's **Ask OpenCode** card: an address, an optional
+bearer token, and **Save**/**Turn on**. It is off until you turn it on.
+
+### The contract
+
+`POST` the configured address with `Content-Type: application/json` and, when a
+token is set, `Authorization: Bearer <token>`:
+
+```json
+{
+  "version": 1,
+  "text": "remind me in ten minutes to stretch",
+  "device": "Pixel 9a",
+  "app": "com.whatsapp",
+  "timezone": "Europe/London",
+  "capabilities": ["timer", "alarm", "open_app", "dial", "navigate",
+                   "search", "home", "back", "screenshot", "play_pause",
+                   "volume_up", "volume_down"]
+}
+```
+
+Answer with a 200 and:
+
+```json
+{
+  "text": "Set a ten-minute timer.",
+  "insert": false,
+  "actions": [{"type": "timer", "seconds": 600}]
+}
+```
+
+- `text` is the answer. It is shown (Hex Ask) or copied to the clipboard.
+- `insert: true` puts `text` at the cursor instead, when a field is focused.
+- `actions` runs through the same runner as local commands. Unknown types and
+  unusable arguments are dropped, so a reply can only do what the phone could
+  already do by voice.
+- Answer within 90 seconds; the request times out after that.
+
+Actions: `{"type":"timer","seconds":600}`, `{"type":"alarm","hour":7,"minute":30}`,
+`{"type":"open_app","name":"Chrome"}`, `{"type":"dial","number":"5551234"}`,
+`{"type":"navigate","place":"home"}`, `{"type":"search","query":"weather"}`, and
+`{"type":"home"}`, `back`, `screenshot`, `play_pause`, `volume_up`,
+`volume_down`.
+
+A one-line test with `adb`'s server, or `curl` from the Pi:
+
+```sh
+curl -s http://127.0.0.1:8787/ask \
+  -H 'Content-Type: application/json' \
+  -d '{"version":1,"text":"set a timer for ten minutes","device":"Pixel 9a",
+       "app":null,"timezone":"Europe/London","capabilities":["timer"]}'
+```
+
+The endpoint is trusted: it can ask the phone to run any action above. Keep it
+on Tailscale (or an `https://` address) and set a token. The token lives in the
+app's private preferences.
+
+
 ## Device checklist
 
 M0:
@@ -215,3 +289,7 @@ debug.
 - VAD and live/streaming text are not implemented; the bubble transcribes the
   finished WAV and deletes it after a successful insertion or copy. Nothing is
   downloaded by the app.
+
+- Ask OpenCode is the only network path and it is opt-in: the transcript of an
+  ask is sent to the configured address, and nothing else is. The model is
+  still imported, never downloaded.

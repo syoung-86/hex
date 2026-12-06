@@ -38,6 +38,7 @@ import anomaly.hex.android.audio.WavFile
 import anomaly.hex.android.commands.CommandParser
 import anomaly.hex.android.commands.CommandRunner
 import anomaly.hex.android.engine.Engine
+import anomaly.hex.android.opencode.OpenCodeAsk
 import anomaly.hex.android.service.CaptureService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -48,10 +49,12 @@ private enum class Stage { Listening, Working, Done, Error }
 
 /**
  * The command half of Hex: it hears a sentence, matches it against the local
- * grammar, and performs an action. It never inserts text.
+ * grammar, and performs an action. It never inserts text. With
+ * [askOpenCode] the same surface sends the sentence to OpenCode instead and
+ * shows the answer.
  */
 @Composable
-fun CommandScreen(onClose: () -> Unit) {
+fun CommandScreen(onClose: () -> Unit, askOpenCode: Boolean = false) {
     val context = LocalContext.current
     var stage by remember { mutableStateOf(Stage.Listening) }
     var transcript by remember { mutableStateOf("") }
@@ -134,6 +137,23 @@ fun CommandScreen(onClose: () -> Unit) {
                         outcome.exceptionOrNull()?.message ?: "I didn't hear anything",
                     )
                     stage = Stage.Error
+                } else if (askOpenCode) {
+                    val answer = OpenCodeAsk.run(
+                        context = context,
+                        text = text,
+                        app = null,
+                        target = null,
+                    )
+                    result = CommandRunner.Result(answer.ok, answer.message)
+                    stage = if (answer.ok) Stage.Done else Stage.Error
+                    DebugLog.log(
+                        "Ask",
+                        "heard ${text.length} chars; ${if (answer.ok) "answered" else "failed"}",
+                    )
+                    if (answer.ok) {
+                        delay(2_600)
+                        onClose()
+                    }
                 } else {
                     val executed = CommandRunner.run(context, CommandParser.parse(text))
                     result = executed
@@ -175,7 +195,7 @@ fun CommandScreen(onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                "HEX COMMANDS",
+                if (askOpenCode) "HEX ASK" else "HEX COMMANDS",
                 fontSize = 10.sp,
                 letterSpacing = 2.sp,
                 color = HexColors.textFaint,
@@ -199,7 +219,11 @@ fun CommandScreen(onClose: () -> Unit) {
                         color = HexColors.textMuted,
                     )
                     Text(
-                        "Try “set a timer for five minutes” or “open WhatsApp”.",
+                        if (askOpenCode) {
+                            "Ask about what you're looking at, or what to do next."
+                        } else {
+                            "Try “set a timer for five minutes” or “open WhatsApp”."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = HexColors.textFaint,
                     )
@@ -222,7 +246,11 @@ fun CommandScreen(onClose: () -> Unit) {
 
                 Stage.Done, Stage.Error -> {
                     Text(
-                        if (result?.ok == true) "Done" else "No command",
+                        when {
+                            result?.ok == true -> "Done"
+                            askOpenCode -> "No answer"
+                            else -> "No command"
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         color = if (result?.ok == true) HexColors.success else HexColors.danger,
                     )
@@ -234,6 +262,13 @@ fun CommandScreen(onClose: () -> Unit) {
                     if (transcript.isNotBlank()) {
                         Text(
                             "“$transcript”",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HexColors.textFaint,
+                        )
+                    }
+                    if (askOpenCode && result?.ok == true) {
+                        Text(
+                            "Copied to the clipboard.",
                             style = MaterialTheme.typography.bodySmall,
                             color = HexColors.textFaint,
                         )

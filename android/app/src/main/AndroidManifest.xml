@@ -11,7 +11,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
-    <!-- No INTERNET: M0 cannot send anything anywhere. -->
+    <!--
+      The internet permission exists only for Hex Ask. Dictation, commands, and
+      insertion never open a socket, so the phone still dictates in airplane
+      mode. Cleartext is allowed because a personal Pi on Tailscale is reached
+      at an http://100.x address and Tailscale already encrypts the link; set
+      an https:// endpoint to use TLS end to end.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <queries>
         <intent>
@@ -48,6 +55,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Hex">
 
         <activity
@@ -82,6 +90,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+
+        <activity
+            android:name=".AskActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/ask_label"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="stateAlwaysHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".service.HexAccessibilityService"

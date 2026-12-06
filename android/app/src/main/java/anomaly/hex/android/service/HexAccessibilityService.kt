@@ -18,6 +18,8 @@ import anomaly.hex.android.accessibility.Inserter
 import anomaly.hex.android.audio.Recorder
 import anomaly.hex.android.audio.WavFile
 import anomaly.hex.android.engine.Engine
+import anomaly.hex.android.opencode.OpenCodeAsk
+import anomaly.hex.android.opencode.OpenCodeSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,6 +43,15 @@ class HexAccessibilityService : AccessibilityService(), BubbleView.Listener {
     private var attached = false
     private var bubbleSize = 0
 
+    private var chip: AskChipView? = null
+    private var chipParams: WindowManager.LayoutParams? = null
+    private var chipAttached = false
+    private var chipWidth = 0
+    private var chipHeight = 0
+
+    private enum class CaptureIntent { Dictate, Ask }
+    private var captureIntent = CaptureIntent.Dictate
+
     private var target: AccessibilityNodeInfo? = null
     private var ownsCapture = false
     private var busy = false
@@ -56,7 +67,12 @@ class HexAccessibilityService : AccessibilityService(), BubbleView.Listener {
         super.onServiceConnected()
         windowManager = getSystemService(WindowManager::class.java)
         bubbleSize = (76 * resources.displayMetrics.density).toInt()
+        chipWidth = (AskChipView.WIDTH_DP * resources.displayMetrics.density).toInt()
+        chipHeight = (AskChipView.HEIGHT_DP * resources.displayMetrics.density).toInt()
         bubble = BubbleView(this, this)
+        chip = AskChipView(this, object : AskChipView.Listener {
+            override fun onAskTap() = askOpenCode()
+        })
         instance = this
         scope.launch {
             Recorder.state.collect { state -> onRecorderState(state) }
@@ -106,7 +122,10 @@ class HexAccessibilityService : AccessibilityService(), BubbleView.Listener {
     }
 
     private fun showBubble() {
-        if (attached) return
+        if (attached) {
+            syncChip()
+            return
+        }
         val view = bubble ?: return
         val position = positionFor()
         val layout = WindowManager.LayoutParams(
@@ -127,17 +146,83 @@ class HexAccessibilityService : AccessibilityService(), BubbleView.Listener {
             params = layout
             attached = true
             view.state = BubbleView.State(BubbleView.Mode.Idle)
+            syncChip()
         } catch (error: Exception) {
             DebugLog.log("Bubble", "add failed: ${error.message}")
         }
     }
 
     private fun hideBubble() {
+        detachChip()
         if (!attached) return
         val view = bubble ?: return
         runCatching { windowManager.removeView(view) }
         attached = false
         params = null
+    }
+
+    private fun chipGap(): Int = (6 * resources.displayMetrics.density).toInt()
+
+    private fun chipX(bubbleX: Int): Int {
+        val left = bubbleX - chipWidth - chipGap()
+        if (left >= 0) return left
+        val right = bubbleX + bubbleSize + chipGap()
+        val maxX = (resources.displayMetrics.widthPixels - chipWidth).coerceAtLeast(0)
+        return right.coerceAtMost(maxX)
+    }
+
+    private fun chipY(bubbleY: Int): Int = bubbleY + (bubbleSize - chipHeight) / 2
+
+    /**
+     * The ask chip is a separate overlay so the dictation bubble keeps its one
+     * control. It exists only while OpenCode is set up, and it is attached and
+     * removed with the bubble.
+     */
+    private fun syncChip() {
+        val view = chip ?: return
+        if (!attached || !OpenCodeSettings.load(this).configured) {
+            detachChip()
+            return
+        }
+        val bubbleLayout = params ?: return
+        val layout = WindowManager.LayoutParams(
+            chipWidth,
+            chipHeight,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = chipX(bubbleLayout.x)
+            y = chipY(bubbleLayout.y)
+            title = "Hex ask"
+        }
+        if (chipAttached) {
+            chipParams = layout
+            runCatching { windowManager.updateViewLayout(view, layout) }
+        } else {
+            try {
+                windowManager.addView(view, layout)
+                chipParams = layout
+                chipAttached = true
+            } catch (error: Exception) {
+                DebugLog.log("Ask", "chip add failed: ${error.message}")
+            }
+        }
+    }
+
+    private fun detachChip() {
+        if (!chipAttached) return
+        val view = chip ?: return
+        runCatching { windowManager.removeView(view) }
+        chipAttached = false
+        chipParams = null
+    }
+
+    /** Settings changed the OpenCode address or switch; show or hide the chip now. */
+    fun refreshOpenCode() {
+        if (attached) syncChip()
     }
 
     private fun positionFor(): Point {
@@ -184,6 +269,7 @@ class HexAccessibilityService : AccessibilityService(), BubbleView.Listener {
         }
 
         target = node
+        captureIntent = CaptureIntent.Dictate
         undo = null
         handler.removeCallbacks(undoExpiry)
         if (!CaptureService.running.value) {
@@ -195,6 +281,89 @@ class HexAccessibilityService : AccessibilityService(), BubbleView.Listener {
         bubble?.state = BubbleView.State(BubbleView.Mode.Listening)
         Recorder.start(this)
         DebugLog.log("Bubble", "capture started")
+    }
+
+    /**
+     * The ask button. It records and transcribes on the same local engine, so
+     * the utterance never depends on the network; only the finished text is
+     * sent, and only because the person pressed this button.
+     */
+    private fun askOpenCode() {
+        if (ownsCapture || busy) return
+        if (Recorder.state.value.phase == Recorder.Phase.Recording) return
+        if (!OpenCodeSettings.load(this).configured) {
+            showError("Set up OpenCode in Hex")
+            return
+        }
+        if (!CaptureService.running.value) CaptureService.start(this)
+        captureIntent = CaptureIntent.Ask
+        ownsCapture = true
+        busy = false
+        undo = null
+        handler.removeCallbacks(undoExpiry)
+        showBubble()
+        bubble?.state = BubbleView.State(BubbleView.Mode.Listening)
+        chip?.mode = AskChipView.Mode.Listening
+        Recorder.start(this)
+        DebugLog.log("Ask", "capture started")
+    }
+
+    private fun runAsk(file: File) {
+        busy = true
+        val id = ++generation
+        chip?.mode = AskChipView.Mode.Busy
+        bubble?.state = BubbleView.State(BubbleView.Mode.Busy)
+        scope.launch {
+            val heard = withContext(Dispatchers.IO) {
+                runCatching {
+                    Engine.transcribe(applicationContext, WavFile.decodePcm16(file)).text.trim()
+                }.getOrElse { error ->
+                    DebugLog.log("Ask", "transcribe failed: ${error.message}")
+                    ""
+                }
+            }
+            file.delete()
+            if (id != generation) return@launch
+            if (heard.isBlank()) {
+                busy = false
+                chip?.mode = AskChipView.Mode.Idle
+                showError("No speech detected")
+                return@launch
+            }
+
+            val outcome = OpenCodeAsk.run(
+                context = this@HexAccessibilityService,
+                text = heard,
+                app = target?.packageName?.toString(),
+                target = target,
+            )
+            if (id != generation) return@launch
+            busy = false
+            chip?.mode = AskChipView.Mode.Idle
+
+            if (!outcome.ok) {
+                showError(outcome.message)
+                return@launch
+            }
+            if (outcome.inserted) {
+                undo = outcome.before
+                undoAt = SystemClock.uptimeMillis() + UNDO_MS
+                bubble?.state = BubbleView.State(
+                    mode = BubbleView.Mode.Inserted,
+                    undoAvailable = outcome.before != null,
+                )
+                handler.removeCallbacks(undoExpiry)
+                handler.postDelayed(undoExpiry, UNDO_MS)
+            } else {
+                Toast.makeText(
+                    this@HexAccessibilityService,
+                    outcome.message.take(160),
+                    Toast.LENGTH_LONG,
+                ).show()
+                bubble?.state = BubbleView.State(BubbleView.Mode.Inserted)
+                hideSoon(2000)
+            }
+        }
     }
 
     private fun onRecorderState(state: Recorder.State) {
@@ -210,8 +379,12 @@ class HexAccessibilityService : AccessibilityService(), BubbleView.Listener {
             Recorder.Phase.Saved -> if (ownsCapture) {
                 ownsCapture = false
                 val file = state.recording?.file
+                val intent = captureIntent
+                captureIntent = CaptureIntent.Dictate
                 if (file == null) {
                     showError("Capture lost")
+                } else if (intent == CaptureIntent.Ask) {
+                    runAsk(file)
                 } else {
                     transcribe(file)
                 }
@@ -219,6 +392,8 @@ class HexAccessibilityService : AccessibilityService(), BubbleView.Listener {
 
             Recorder.Phase.Failed -> if (ownsCapture) {
                 ownsCapture = false
+                captureIntent = CaptureIntent.Dictate
+                chip?.mode = AskChipView.Mode.Idle
                 showError(state.error ?: "Capture failed")
                 Recorder.acknowledge()
             }
@@ -297,6 +472,7 @@ class HexAccessibilityService : AccessibilityService(), BubbleView.Listener {
 
     private fun showError(message: String) {
         DebugLog.log("Bubble", "error: $message")
+        chip?.mode = AskChipView.Mode.Idle
         bubble?.state = BubbleView.State(BubbleView.Mode.Error, message = message)
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         handler.postDelayed({
@@ -371,6 +547,13 @@ class HexAccessibilityService : AccessibilityService(), BubbleView.Listener {
         layout.y = (layout.y + dy).toInt()
             .coerceIn(0, (metrics.heightPixels - bubbleSize).coerceAtLeast(0))
         runCatching { windowManager.updateViewLayout(bubble, layout) }
+        val chipLayout = chipParams
+        val chipView = chip
+        if (chipAttached && chipLayout != null && chipView != null) {
+            chipLayout.x = chipX(layout.x)
+            chipLayout.y = chipY(layout.y)
+            runCatching { windowManager.updateViewLayout(chipView, chipLayout) }
+        }
     }
 
     override fun onDragEnd() {
