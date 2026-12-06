@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
@@ -74,6 +75,10 @@ import anomaly.hex.android.audio.WavFile
 import anomaly.hex.android.commands.CommandParser
 import anomaly.hex.android.commands.CommandRunner
 import anomaly.hex.android.engine.Engine
+import anomaly.hex.android.home.AlarmScheduler
+import anomaly.hex.android.home.HomeClient
+import anomaly.hex.android.home.HomeSettings
+import anomaly.hex.android.home.HomeSyncService
 import anomaly.hex.android.opencode.OpenCodeAsk
 import anomaly.hex.android.opencode.OpenCodeSettings
 import anomaly.hex.android.service.CaptureService
@@ -137,6 +142,13 @@ fun HexApp() {
     var ocTest by remember { mutableStateOf("") }
     var ocResult by remember { mutableStateOf<String?>(null) }
     var ocBusy by remember { mutableStateOf(false) }
+    var homeEnabled by remember { mutableStateOf(HomeSettings.load(context).enabled) }
+    var homeUrl by remember { mutableStateOf(HomeSettings.load(context).baseUrl) }
+    var homeToken by remember { mutableStateOf(HomeSettings.load(context).token) }
+    var homeTest by remember { mutableStateOf<String?>(null) }
+    var homeBusy by remember { mutableStateOf(false) }
+    val homeRunning by HomeSyncService.running.collectAsStateWithLifecycle()
+    val homeStatus by HomeSyncService.status.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     fun stopPlayback() {
@@ -266,6 +278,39 @@ fun HexApp() {
             val outcome = OpenCodeAsk.run(context, ocTest.trim(), app = null, target = null)
             ocResult = outcome.message
             ocBusy = false
+        }
+    }
+
+    fun saveHome(enabled: Boolean) {
+        val config = HomeSettings.Config(enabled = enabled, baseUrl = homeUrl, token = homeToken)
+        HomeSettings.save(context, config)
+        homeEnabled = enabled
+        homeUrl = config.baseUrl
+        homeToken = config.token
+        if (config.configured) {
+            HomeSyncService.start(context)
+        } else {
+            HomeSyncService.stop(context)
+        }
+        Toast.makeText(
+            context,
+            if (config.configured) "Home timers on" else "Home timers off",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    fun testHome() {
+        if (homeBusy) return
+        homeBusy = true
+        homeTest = null
+        scope.launch {
+            val config = HomeSettings.Config(enabled = true, baseUrl = homeUrl, token = homeToken)
+            val result = withContext(Dispatchers.IO) { HomeClient.health(config) }
+            homeTest = when (result) {
+                is HomeClient.Result.Ok -> "Connected: ${result.value}"
+                is HomeClient.Result.Err -> result.message
+            }
+            homeBusy = false
         }
     }
 
@@ -544,6 +589,98 @@ fun HexApp() {
                         "Hex Ask.",
                     style = MaterialTheme.typography.bodySmall,
                     color = HexColors.textFaint,
+                )
+            }
+
+            SectionCard(
+                title = "Home timers",
+                trailing = { Chip(if (homeRunning) "on" else "off") },
+            ) {
+                Text(
+                    "Timers live on the Pi. Hex keeps the phone's alarms in step, so they ring " +
+                        "with Hex closed. Dictation still never touches the network.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = HexColors.textMuted,
+                )
+                OutlinedTextField(
+                    value = homeUrl,
+                    onValueChange = { homeUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Base URL") },
+                    placeholder = { Text("https://cam.tailcddbb0.ts.net:8443") },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = HexColors.textBase,
+                        unfocusedTextColor = HexColors.textBase,
+                        focusedContainerColor = HexColors.layer02,
+                        unfocusedContainerColor = HexColors.layer02,
+                        focusedBorderColor = HexColors.borderStrong,
+                        unfocusedBorderColor = HexColors.borderWeak,
+                        cursorColor = HexColors.accent,
+                        focusedLabelColor = HexColors.textMuted,
+                        unfocusedLabelColor = HexColors.textFaint,
+                    ),
+                )
+                OutlinedTextField(
+                    value = homeToken,
+                    onValueChange = { homeToken = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Token (optional)") },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = HexColors.textBase,
+                        unfocusedTextColor = HexColors.textBase,
+                        focusedContainerColor = HexColors.layer02,
+                        unfocusedContainerColor = HexColors.layer02,
+                        focusedBorderColor = HexColors.borderStrong,
+                        unfocusedBorderColor = HexColors.borderWeak,
+                        cursorColor = HexColors.accent,
+                        focusedLabelColor = HexColors.textMuted,
+                        unfocusedLabelColor = HexColors.textFaint,
+                    ),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton("Save") { saveHome(homeEnabled) }
+                    SmallButton(if (homeEnabled) "Turn off" else "Turn on") {
+                        saveHome(!homeEnabled)
+                    }
+                    SmallButton(
+                        text = if (homeBusy) "Testing" else "Test",
+                        enabled = !homeBusy,
+                    ) { testHome() }
+                }
+                Text(
+                    homeStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = HexColors.textFaint,
+                )
+                homeTest?.let { message ->
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = HexColors.textBase,
+                    )
+                }
+                val exact = AlarmScheduler.canScheduleExact(context)
+                StatusRow(
+                    title = "Exact alarms",
+                    detail = if (exact) {
+                        "Allowed; timers ring to the second"
+                    } else {
+                        "Off; timers can ring late. Allow under Alarms & reminders"
+                    },
+                    ok = exact,
+                    action = if (exact) null else "Allow",
+                    onAction = {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                Uri.parse("package:${context.packageName}"),
+                            ),
+                        )
+                    },
                 )
             }
 
