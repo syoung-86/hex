@@ -188,6 +188,29 @@ how the intents are verified from a desk.
 other actions use ordinary Android intents. The Clock app handles timers and
 alarms, and any launcher app can be opened by name.
 
+## Home timers
+
+Hex can ring timers that live on the Pi (the `mcp-home` service). In the
+**Home timers** card: paste the base URL (for example
+`https://cam.tailcddbb0.ts.net:8443`), an optional bearer token, and **Turn on**.
+
+How it works:
+
+- `HomeSyncService` polls `GET /api/timers?state=active` every 30 s and arms an
+  exact alarm for each timer; a timer that leaves the list is disarmed.
+- `TimerRingService` plays the alarm ringtone on a loop with a high-importance
+  notification and a Dismiss action; the receiver acks the Pi (`fired`).
+- `BootReceiver` re-arms after a reboot or an app update.
+- Both services are `specialUse` foreground services with low-importance
+  notifications, so the sync is visible and can be stopped from its notification.
+
+Android 12+ needs **Alarms & reminders** allowed for exact timing; the card has
+an **Allow** row for it. Without it Hex falls back to inexact alarms, which can
+ring late. Notifications must be allowed (they already are for the bubble).
+
+This is the one part of Hex that keeps working with the app closed, and it is
+why Hex is the native hand for the Pi rather than a separate app.
+
 ## Ask OpenCode
 
 This is the one part of Hex that uses the network, and it is opt-in. Dictation,

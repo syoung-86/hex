@@ -5,8 +5,9 @@ on-device Parakeet transcription, and the accessibility bubble with insertion
 and undo in Hex, WhatsApp, and Gmail. M3's command surface is built (local
 grammar, command screen, "Hex Commands" launcher) with 12 unit tests and lint
 passing; its device run is pending. Ask OpenCode (an opt-in ask chip beside the
-bubble and a "Hex Ask" screen, off by default) was built on 2026-12-06 and is
-not device-tested. The work log, measured numbers, and device
+bubble and a "Hex Ask" screen, off by default) and Home timers (Pi-owned timers
+that ring through exact alarms) were built on 2026-12-06 and are not
+device-tested. The work log, measured numbers, and device
 checklist live in [`../../android/HANDOFF.md`](../../android/HANDOFF.md). This
 is a personal, single-device build for one Pixel 9a,
 installed by `adb` and used by nobody else. It is not a Hex platform, has no
@@ -35,7 +36,7 @@ the 9a and stop reaching for Gboard's microphone or Google's assistant.**
 | OS | Android 16, `compileSdk`/`targetSdk` 36, `minSdk` 33 (AGSL, `TileService`) |
 | Install | self-signed release APK over `adb install -r`, keystore local and ignored |
 | Data | app-private storage; model imported once by the user |
-| Network | `INTERNET` only for Ask OpenCode, off by default; dictation and commands never open a socket; model files pushed over adb |
+| Network | `INTERNET` only for Ask OpenCode and Home timers, both off by default; dictation never opens a socket; model files pushed over adb |
 | Distribution | none. Do not publish, do not add to downloads, do not use a public app id |
 | Support | me. logcat plus an in-app debug log export |
 | Failure mode | a broken build is one `adb install` away from fixed |
@@ -77,9 +78,9 @@ never downloaded, in v1.
 trigger because it keeps input focus. Quick Tap, the assistant role, and volume
 hold are additions to test in week one; see [Activation](#activation).
 
-**D7. Scope is dictation, commands, and one ask surface.** No History, no
-Output steps, no user scripts, no Meetings, no Annotate, no CLI/SDK, no sync.
-One "undo last insert" is enough memory for v1.
+**D7. Scope is dictation, commands, one ask surface, and Pi timers.** No
+History, no Output steps, no user scripts, no Meetings, no Annotate, no
+CLI/SDK, no sync. One "undo last insert" is enough memory for v1.
 
 **D8. Commands are a separate mode, not an inference.** The bubble writes; the
 **Hex Commands** surface acts. Guessing from a sentence would turn ordinary
@@ -97,6 +98,13 @@ bounded reply. The reply's actions are the same `CommandRunner` vocabulary the
 local grammar uses, so the phone cannot be asked to do anything it could not
 already do by voice. Off by default; a cleartext `http://` endpoint is allowed
 for a Tailscale-addressed Pi because Tailscale already encrypts it.
+
+**D10. Hex is the native hand (2026-12-06).** "Hex is just VTT" held the app to
+dictation, but the Pi's `mcp-home` service needs one Android process that can
+hold an alarm. Hex keeps that job: it polls the active list, arms
+`setExactAndAllowWhileIdle`, rings with a looping alarm in a `specialUse`
+foreground service, acks the Pi, and re-arms on boot. The dictation path stays
+offline and unchanged; Home timers is a separate opt-in card and service.
 
 ## Architecture
 

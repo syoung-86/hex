@@ -392,6 +392,40 @@ answer; an ask whose reply has `insert: true` and lands at the cursor with
 undo; and an ask with the radio off (it should say "Can't connect", not
 crashes).
 
+## Home timers (built 2026-12-06, compiled, not device-tested)
+
+The Pi's `mcp-home` service owns timers. Hex is the Android hand that can keep
+an alarm:
+
+- `home/HomeSettings` — base URL and optional bearer token, in `hex.home` prefs.
+- `home/HomeClient` — `GET /api/timers?state=active`, `POST /api/timers/{id}/ack`,
+  `GET /api/health`. Status/size logging only.
+- `home/HomeTimer` — the row and its ISO time, parsed with `Instant`.
+- `home/AlarmScheduler` — `setExactAndAllowWhileIdle` when Alarms & reminders is
+  granted, `setAndAllowWhileIdle` otherwise; cancel by request code.
+- `home/HomeSyncService` — a `specialUse` foreground service; polls every 30 s,
+  arms new timers, disarms removed ones, shows a low-importance notification.
+- `home/TimerAlarmReceiver` + `home/TimerRingService` — a looping alarm tone,
+  a high-importance notification with Dismiss, and an ack to the Pi.
+- `home/BootReceiver` — re-arms on `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`.
+- Settings card with URL, token, Test, Turn on/off, and an Allow row for exact
+  alarms.
+
+Compiled on the PC: `8657b16d`, `BUILD SUCCESSFUL in 47s`, tests and lint ran
+(38 tasks executed). APK at `/home/sea/hex-builds/8657b16dc5ed/`.
+
+**Not installed** — no device was attached to the PC (`adb devices` empty).
+On the phone, after install:
+
+1. Open the **Home timers** card, paste `https://cam.tailcddbb0.ts.net:8443`,
+   **Test** (expect `Connected: ...`), **Turn on**.
+2. From OpenCode: `timer_create {seconds: 60, label: "ring test"}`.
+3. Lock the phone and wait. It should ring with the alarm tone; Dismiss stops it
+   and the Pi row becomes `fired`.
+4. Reboot with a timer pending; it should still ring.
+5. Deny Alarms & reminders and confirm the card says so and timers still ring
+   (late).
+
 ## Open items
 
 - Release signing is not set up. M0 installs debug; `keystore.properties` and
@@ -429,3 +463,6 @@ crashes).
   "Hex Ask" launcher, the protocol/client/action path, the settings card, and
   protocol unit tests. Dictation stays offline. Not compiled or device-tested
   here (no toolchain on the build host).
+- 2026-12-06: built Home timers — polling sync service, exact alarms, looping
+  ring service, ack, boot re-arm, and the settings card. Compiled and linted on
+  the PC (`8657b16d`, 47 s); install and the ring/reboot checks are pending.
