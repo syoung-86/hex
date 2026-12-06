@@ -48,6 +48,51 @@ when `android/keystore.properties` exists (copy
 keystore). `./scripts/doctor.sh` prints the device, the foreground activity, the
 service, the permissions, and the log.
 
+## Remote builds (main PC)
+
+The Pi is the git server and the agent; it cannot build the APK, because
+Google's `aapt2` has no arm64 build and Debian ships no `android-35` platform.
+Build on an x86_64 Linux (or macOS) machine instead.
+
+**One-time on the PC:**
+
+```sh
+# JDK 17+ and the Android command-line tools are prerequisites.
+sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+export ANDROID_HOME="$HOME/Android/Sdk"   # add to your shell profile
+
+git clone ssh://sea@100.117.96.76/srv/git/hex.git ~/hex   # or the LAN IP
+cd ~/hex && ./android/scripts/build.sh
+```
+
+`build.sh` fetches `origin`, builds in a detached worktree (your checkout is
+never touched), and writes `app-debug.apk`, `build.log`, `status.json`, `reports/`,
+and `test-results/` under `~/hex-builds/<sha12>/`. It refuses to start, naming
+the exact `sdkmanager` line, if a platform or build-tools version is missing.
+
+**From the Pi, on demand:**
+
+```sh
+ssh -o BatchMode=yes -o ConnectTimeout=5 <pc> true   # one-time check
+
+HEX_BUILD_HOST=<pc-user>@<pc> \
+HEX_CLONE_URL=ssh://sea@100.117.96.76/srv/git/hex.git \
+  ./android/scripts/build-remote.sh
+```
+
+It pushes the current branch to the Pi, runs `build.sh` on the PC over SSH, and
+pulls the artifacts back to the Pi's `~/hex-builds/<sha12>/`. `--ref` picks a
+branch; the PC's clone must have the Pi as `origin` (a first run clones it with
+`HEX_CLONE_URL`).
+
+If the Pi cannot SSH to the PC, run the same script on the PC — it is identical
+work, just started locally:
+
+```sh
+cd ~/hex && ./android/scripts/build.sh
+```
+
+
 The app id is `anomaly.hex.android`. It has the `INTERNET` permission for
 **Ask OpenCode** only (off by default); dictation and commands never open a
 socket. The debug

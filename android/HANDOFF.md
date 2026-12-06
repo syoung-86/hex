@@ -396,6 +396,9 @@ crashes).
 
 - Release signing is not set up. M0 installs debug; `keystore.properties` and
   a local keystore are needed for `--release`.
+- Builds run on an x86_64 machine, not this Pi: `android/scripts/build.sh`
+  locally, or `android/scripts/build-remote.sh` from the Pi over SSH. See
+  README's "Remote builds".
 - `compileSdk` is 35 in the scaffold; the plan targets 36. Bump with the next
   Android Studio/Gradle upgrade and re-run lint.
 - The assistant role, volume hold, and Quick Tap are all still untested on
