@@ -32,12 +32,15 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   exit 0
 fi
 
-HOST=${1:-${HEX_BUILD_HOST:-}}
+HOST=${HEX_BUILD_HOST:-}
+if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then
+  HOST=$1
+  shift
+fi
 if [ -z "$HOST" ]; then
   usage >&2
   exit 2
 fi
-shift
 
 REF=android
 REMOTE_REPO=hex            # relative to the PC user's home
@@ -76,7 +79,7 @@ mkdir -p "$LOCAL_OUT"
 
 # A PC clone that still points at GitHub would build stale code. Say so.
 REMOTE_ORIGIN=$(ssh "$HOST" "git -C '$REMOTE_REPO' remote get-url origin 2>/dev/null" || true)
-if [ -n "$REMOTE_ORIGIN" ] && [ "$REMOTE_ORIGIN" != "$HEX_CLONE_URL" ]; then
+if [ -n "$REMOTE_ORIGIN" ]; then
   case "$REMOTE_ORIGIN" in
     *"/srv/git/hex.git"*) ;;
     *) echo "warning: $HOST:$REMOTE_REPO fetches from $REMOTE_ORIGIN, not the Pi" >&2 ;;
