@@ -437,9 +437,10 @@ On the phone, after install:
   Android Studio/Gradle upgrade and re-run lint.
 - The assistant role, volume hold, and Quick Tap are all still untested on
   hardware. The plan deliberately keeps them optional.
-- All of this is committed on the `android` branch; `dev` is untouched. The
-  branch exists to keep a personal experiment out of the shared line until the
-  phone checks pass.
+- All of this is committed on the `android` branch (which is a fork branch;
+  upstream's own Android app lives at `android/` on `dev`). The app moved from
+  `android/` to `apps/android-personal/` on 2026-12-13 so upstream pulls never
+  collide; the pre-move state is tagged `android-personal-2026-12-06`.
 
 ## Changelog
 
@@ -466,3 +467,7 @@ On the phone, after install:
 - 2026-12-06: built Home timers — polling sync service, exact alarms, looping
   ring service, ack, boot re-arm, and the settings card. Compiled and linted on
   the PC (`8657b16d`, 47 s); install and the ring/reboot checks are pending.
+- 2026-12-13: moved the app from `android/` to `apps/android-personal/` and
+  rebased onto upstream `dev` (1107 commits, 2026-11-19 → 2026-12-13), because
+  upstream now ships its own Android app at `android/`. Code unchanged;
+  `assembleDebug` passes from the new path.

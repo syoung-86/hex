@@ -11,7 +11,9 @@ device-tested. The work log, measured numbers, and device
 checklist live in [`../../apps/android-personal/HANDOFF.md`](../../apps/android-personal/HANDOFF.md). This
 is a personal, single-device build for one Pixel 9a,
 installed by `adb` and used by nobody else. It is not a Hex platform, has no
-distribution channel, no updater, and no support surface. Nothing here changes
+distribution channel, no updater, and no support surface. It lives in
+`apps/android-personal/` since 2026-12-13, because upstream now has its own
+app at `android/`. Nothing here changes
 the desktop or iOS contracts, and nothing here ships in a release.
 
 Decision (2026-11-20): phone-only, one user, no Play Store, no public APK, no
