@@ -29,6 +29,7 @@ Start with the document for your task.
 - [`downloads.md`](downloads.md): `src/net` TLS, proxy resolution, resumable downloads, and public download URLs.
 - [`releasing.md`](releasing.md): Release and Deploy workflows, security boundary (`.github/release/`), channels, and legacy feeds.
 - [`plans/release-service.md`](plans/release-service.md): Anomaly release service target names, `install.json` receipt, and updater client rules.
+- [`plans/android.md`](plans/android.md): personal single-device Pixel 9a build in `apps/android-personal/`; activation, insertion, engine, and milestones. Not a Hex platform.
 - [`windows-signing.md`](windows-signing.md): Azure Artifact Signing and three-step Inno Setup engine signing for Smart App Control.
 - [`test-builds.md`](test-builds.md): unsigned per-push `Hex Test` artifacts and isolated `hex-test` data root.
 
